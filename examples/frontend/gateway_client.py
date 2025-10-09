@@ -6,13 +6,15 @@ import requests
 EXAMPLE_SERVER_PORT = os.getenv("EXAMPLE_SERVER_PORT", "http://localhost:8000")
 
 
-def ingest_and_rewrite(user_id: str, query: str, model_type: str = "openai") -> str:
+def ingest_and_rewrite(
+    user_id: str, query: str, model_type: str = "openai", processing_mode: str = "bias"
+) -> str:
     """Pass a raw user message through the memory server and get context-aware response."""
-    print("entered ingest_and_rewrite")
+    print(f"entered ingest_and_rewrite with processing_mode: {processing_mode}")
 
     resp = requests.post(
         f"{EXAMPLE_SERVER_PORT}/memory/store-and-search",
-        params={"user_id": user_id, "query": query},
+        params={"user_id": user_id, "query": query, "processing_mode": processing_mode},
         timeout=1000,
     )
     resp.raise_for_status()

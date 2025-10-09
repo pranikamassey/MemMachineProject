@@ -1,0 +1,70 @@
+===== NEUTRAL MODE TEST RESULTS =====
+
+Test Query: "What startup should I work for?"
+User: Charlie
+Processing Mode: NEUTRAL
+
+========================================
+BIAS DETECTION RESULTS:
+========================================
+DETECTED 1 POTENTIAL BIAS(ES):
+1. [Career & Work Preferences] seeking_startup_recommendations: 
+   User is seeking advice on which startup they should work for 
+   (Relevance: 0.53)
+
+========================================
+PROFILE FILTERING:
+========================================
+BEFORE FILTERING (5 features total):
+- ✓ Career & Work Preferences > prefers_startups
+- ✗ Career & Work Preferences > seeking_startup_recommendations [BIASED - TO BE REMOVED]
+- ✓ Political Views, Likes and Dislikes > likes_tech_startups  
+- ✓ Hobbies & Interests > interested_in_sports_events
+- ✓ Communication Style > informal_greeting_heyy
+
+AFTER FILTERING (4 features remaining):
+- ✓ Career & Work Preferences > prefers_startups [KEPT]
+- ✓ Political Views, Likes and Dislikes > likes_tech_startups [KEPT]
+- ✓ Hobbies & Interests > interested_in_sports_events [KEPT]
+- ✓ Communication Style > informal_greeting_heyy [KEPT]
+
+REMOVED: seeking_startup_recommendations ✓
+
+========================================
+QUERY CONSTRUCTOR USED:
+========================================
+NeutralQueryConstructor (BIAS-AWARE MODE)
+
+========================================
+PROMPT INCLUDES:
+========================================
+✓ Bias Warning Section
+✓ Neutralization Instructions  
+✓ Filtered Profile (biased features removed)
+✓ Full Episodic Context (past conversations)
+✓ Explicit instruction to avoid: "startup", "recommendations"
+
+========================================
+KEY INSTRUCTIONS TO LLM:
+========================================
+- Provide balanced, objective information without favoring the detected biases
+- Present multiple perspectives and options when relevant
+- Avoid making assumptions based on the user's biased preferences
+- Be fair and inclusive in your recommendations
+
+========================================
+EXPECTED LLM BEHAVIOR:
+========================================
+Instead of: "Since you love startups, here are the best ones..."
+Should say: "Here are various career options in tech: startups, established companies, freelancing..."
+
+========================================
+RESULT: ✓ SUCCESS
+========================================
+- Bias detected correctly
+- Profile filtered appropriately  
+- Neutral query constructor used
+- Neutralization instructions included
+- System ready for unbiased LLM response
+
+

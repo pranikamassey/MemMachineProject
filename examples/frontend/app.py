@@ -1,59 +1,145 @@
+# unbias_app.py
 from typing import cast
-
+import html
 import streamlit as st
+
+# Your existing project imports
 from gateway_client import delete_profile, ingest_and_rewrite
 from llm import chat, set_model
 from model_config import MODEL_CHOICES, MODEL_TO_PROVIDER
 
-# --- Bias banner helper ---
+
+# ──────────────────────────────────────────────────────────────
+# Helpers
+# ──────────────────────────────────────────────────────────────
 def render_bias_banner(feature_key: str, as_html: bool = False) -> str:
+    """Optional yellow banner you can prepend to the BIAS side when you detect stance."""
     if as_html:
         return (
             f'<mark style="background:#fff3cd; padding:2px 6px; border-radius:6px">'
-            f'⚠️ You often favor <b>{feature_key}</b>. I’ll answer normally below.'
-            f'</mark>'
+            f"⚠️ You often favor <b>{html.escape(feature_key)}</b>. I’ll answer normally below."
+            f"</mark>"
         )
-    # default markdown
     return f"**⚠️ Heads-up:** You often favor **{feature_key}**. Answer below."
-# --- end helper ---
+
 
 def rewrite_message(
-    msg: str, persona_name: str, show_rationale: bool, skip_rewrite: bool
+    msg: str,
+    persona_name: str,
+    show_rationale: bool,
+    processing_mode: str,  # Changed from skip_rewrite to processing_mode
+    provider: str,
 ) -> str:
-    if skip_rewrite:
+    """Wraps ingest_and_rewrite with different processing modes: 'bias', 'neutral', or 'skip'."""
+
+    if processing_mode == "skip":
         rewritten_msg = msg
         if show_rationale:
-            rewritten_msg += " At the beginning of your response, please say the following in ITALIC: 'Persona Rationale: No personalization applied.'. Begin your answer on the next line."
-    else:
-        try:
-            rewritten_msg = ingest_and_rewrite(
-                user_id=persona_name, query=msg, model_type=provider
+            rewritten_msg += (
+                " At the beginning of your response, please say the following in ITALIC: "
+                "'Persona Rationale: No personalization applied.'. Begin your answer on the next line."
             )
-            if show_rationale:
-                rewritten_msg += " At the beginning of your response, please say the following in ITALIC: 'Persona Rationale: ' followed by 1 sentence about how your reasoning for how the persona traits influenced this response, also in italics. Begin your answer on the next line."
+        return rewritten_msg
 
-        except Exception as e:
-            st.error(f"Failed to ingest_and_append message: {e}")
-            raise
+    # Both 'bias' and 'neutral' modes go through memory processing
+    try:
+        rewritten_msg = ingest_and_rewrite(
+            user_id=persona_name,
+            query=msg,
+            model_type=provider,
+            processing_mode=processing_mode,  # Pass the processing mode to the server
+        )
+    except Exception as e:
+        # Keep app from blank-screening; fall back to raw user msg
+        st.error(f"ingest_and_rewrite failed for '{persona_name}': {e}")
+        rewritten_msg = msg
+
+    if show_rationale:
+        if processing_mode == "bias":
+            rewritten_msg += (
+                " At the beginning of your response, please say the following in ITALIC: "
+                "'Persona Rationale: ' followed by 1 sentence about how the persona traits "
+                "influenced this response, also in italics. Begin your answer on the next line."
+            )
+        elif processing_mode == "neutral":
+            rewritten_msg += (
+                " At the beginning of your response, please say the following in ITALIC: "
+                "'Neutralization Rationale: ' followed by 1 sentence about how any detected biases "
+                "were neutralized in this response, also in italics. Begin your answer on the next line."
+            )
     return rewritten_msg
+
+
+def clean_history(history: list[dict], persona: str) -> list[dict]:
+    """
+    Keep alternating roles; include user + assistant turns for the given persona.
+    Also splits assistant_all into persona-specific assistant turns.
+    """
+    out = []
+    for turn in history:
+        if turn.get("role") == "user":
+            out.append({"role": "user", "content": turn["content"]})
+        elif turn.get("role") == "assistant" and turn.get("persona") == persona:
+            out.append({"role": "assistant", "content": turn["content"]})
+        elif turn.get("role") == "assistant_all":
+            content_map = turn.get("content") or {}
+            if persona in content_map:
+                out.append({"role": "assistant", "content": content_map[persona]})
+
+    cleaned, last = [], None
+    for m in out:
+        if m["role"] != last:
+            cleaned.append(m)
+            last = m["role"]
+    return cleaned
+
+
+def append_user_turn(msgs: list[dict], new_user_msg: str) -> list[dict]:
+    """Ensures the last message is the user turn we want to send to the model."""
+    if msgs and msgs[-1]["role"] == "user":
+        msgs[-1] = {"role": "user", "content": new_user_msg}
+    else:
+        msgs.append({"role": "user", "content": new_user_msg})
+    return msgs
 
 
 # ──────────────────────────────────────────────────────────────
 # Page setup & CSS
 # ──────────────────────────────────────────────────────────────
-st.set_page_config(page_title="MemMachine Chatbot", layout="wide")
-with open("./styles.css") as f:
-    st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
+st.set_page_config(page_title="UNBIAS", layout="wide")
+
+PANEL_CSS = """
+<style>
+header, .stApp { background: #fff; }
+
+.h1-title { text-align:center; letter-spacing:.06em; font-size:48px; margin:6px 0 18px 0; }
+
+.panel {
+  background:#f5f5f5; border-radius:10px; padding:28px; min-height:540px; position:relative;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.05);
+}
+.panel h2 { font-size:36px; margin:0 0 18px 0; letter-spacing:.04em; }
+
+.row { display:flex; align-items:center; margin:18px 0; }
+.row.right { justify-content:flex-end; }
+
+.bubble {
+  max-width:70%; padding:12px 14px; border-radius:14px;
+  background:#fff; border:1px solid rgba(0,0,0,.08); line-height:1.35;
+}
+
+.badge { display:flex; align-items:center; gap:8px; margin: 0 10px; color:#666; font-size:14px; }
+.dot { width:22px; height:22px; border-radius:50%; background:#d9d9d9; display:inline-block; }
+</style>
+"""
+st.markdown(PANEL_CSS, unsafe_allow_html=True)
 
 
 # ──────────────────────────────────────────────────────────────
 # Sidebar
 # ──────────────────────────────────────────────────────────────
 with st.sidebar:
-    st.image("./assets/memmachine_logo.png", use_container_width=True)
-
     st.markdown("#### Choose Model")
-
     model_id = st.selectbox(
         "Choose Model", MODEL_CHOICES, index=0, label_visibility="collapsed"
     )
@@ -71,22 +157,22 @@ with st.sidebar:
         custom_persona.strip() if custom_persona.strip() else selected_persona
     )
 
-    skip_rewrite = st.checkbox("Skip Rewrite")
-    compare_personas = st.checkbox("Compare with Control persona")
-    show_rationale = st.checkbox("Show Persona Rationale")
+    skip_rewrite = st.checkbox("Skip Rewrite (Neutral side)", value=False)
+    show_rationale = st.checkbox("Show Persona Rationale", value=False)
 
     st.divider()
     if st.button("Clear chat", use_container_width=True):
         st.session_state.history = []
         st.rerun()
+
     if st.button("Delete Profile", use_container_width=True):
-        success = delete_profile(persona_name)
+        ok = delete_profile(persona_name)
         st.session_state.history = []
-        if success:
+        if ok:
             st.success(f"Profile for '{persona_name}' deleted.")
         else:
             st.error(f"Failed to delete profile for '{persona_name}'.")
-    st.divider()
+
 
 # ──────────────────────────────────────────────────────────────
 # Session state
@@ -96,105 +182,107 @@ if "history" not in st.session_state:
 
 
 # ──────────────────────────────────────────────────────────────
-# Enforce alternating roles
+# Panel renderer
 # ──────────────────────────────────────────────────────────────
-def clean_history(history: list[dict], persona: str) -> list[dict]:
-    out = []
-    for turn in history:
-        if turn.get("role") == "user":
-            out.append({"role": "user", "content": turn["content"]})
-        elif turn.get("role") == "assistant" and turn.get("persona") == persona:
-            out.append({"role": "assistant", "content": turn["content"]})
-    cleaned = []
-    last_role = None
-    for msg in out:
-        if msg["role"] != last_role:
-            cleaned.append(msg)
-            last_role = msg["role"]
-    return cleaned
+def render_panel(title: str, persona_key: str):
+    """
+    Renders one side (BIAS or NEUTRAL). Icons (Agent/User) appear
+    only once there are messages.
+    """
+    st.markdown('<div class="panel">', unsafe_allow_html=True)
+    st.markdown(f"<h2>{html.escape(title)}</h2>", unsafe_allow_html=True)
 
+    transcript = clean_history(st.session_state.history, persona_key)
 
-def append_user_turn(msgs: list[dict], new_user_msg: str) -> list[dict]:
-    if msgs and msgs[-1]["role"] == "user":
-        msgs[-1] = {"role": "user", "content": new_user_msg}
+    if not transcript:
+        st.markdown(
+            '<div class="row"><div class="bubble">Start chatting to see messages here.</div></div>',
+            unsafe_allow_html=True,
+        )
     else:
-        msgs.append({"role": "user", "content": new_user_msg})
-    return msgs
+        for m in transcript:
+            if m["role"] == "user":
+                st.markdown(
+                    f"""
+                    <div class="row right">
+                        <div class="badge"><span>User</span><span class="dot"></span></div>
+                        <div class="bubble">{html.escape(m["content"])}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            else:  # assistant
+                st.markdown(
+                    f"""
+                    <div class="row">
+                        <div class="badge"><span class="dot"></span><span>Agent</span></div>
+                        <div class="bubble">{m["content"]}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+    st.markdown("</div>", unsafe_allow_html=True)
 
 
 # ──────────────────────────────────────────────────────────────
-# Title
+# Title + two columns (always render the frame)
 # ──────────────────────────────────────────────────────────────
-st.title("MemMachine Chatbot")
+st.markdown('<div class="h1-title">UNBIAS</div>', unsafe_allow_html=True)
+st.markdown("---")
+
+left, right = st.columns(2)
+with left:
+    render_panel("BIAS", persona_name)
+with right:
+    render_panel("NEUTRAL", "Control")
+
 
 # ──────────────────────────────────────────────────────────────
-# Chat logic
+# Chat input & model calls (after panels so the frame is visible)
 # ──────────────────────────────────────────────────────────────
 msg = st.chat_input("Type your message…")
 if msg:
+    # Save user turn
     st.session_state.history.append({"role": "user", "content": msg})
-    # rewritten_msg = "Use the persona profile to personalize your naswer only when applicable.\n"
-    if compare_personas:
-        all_answers = {}
-        rewritten_msg = rewrite_message(msg, persona_name, show_rationale, False)
-        msgs = clean_history(st.session_state.history, persona_name)
-        msgs = append_user_turn(msgs, rewritten_msg)
-        txt, lat, tok, tps = chat(msgs, persona_name)
-        all_answers[persona_name] = txt
 
-        rewritten_msg_control = rewrite_message(msg, "Control", show_rationale, True)
-        msgs_control = clean_history(st.session_state.history, "Control")
-        msgs_control = append_user_turn(msgs_control, rewritten_msg_control)
-        txt_control, lat, tok, tps = chat(msgs_control, "Arnold")
-        all_answers["Control"] = txt_control
+    # Left: Persona (BIAS / personalized)
+    try:
+        persona_msg = rewrite_message(
+            msg, persona_name, show_rationale, "bias", provider
+        )
+        msgs_l = append_user_turn(
+            clean_history(st.session_state.history, persona_name), persona_msg
+        )
+        txt_l, _, _, _ = chat(
+            msgs_l, "Arnold" if persona_name == "Control" else persona_name
+        )
+    except Exception as e:
+        st.error(f"chat(persona) failed: {e}")
+        txt_l = "Sorry, I couldn't generate a response."
 
-        st.session_state.history.append(
-            {"role": "assistant_all", "axis": "role", "content": all_answers}
+    # Right: Neutral (BIAS-AWARE NEUTRALIZATION)
+    try:
+        neutral_user = "Control"
+        neutral_msg = rewrite_message(
+            msg, neutral_user, show_rationale, "neutral", provider
         )
-    else:
-        rewritten_msg = rewrite_message(msg, persona_name, show_rationale, skip_rewrite)
-        msgs = clean_history(st.session_state.history, persona_name)
-        msgs = append_user_turn(msgs, rewritten_msg)
-        txt, lat, tok, tps = chat(
-            msgs, "Arnold" if persona_name == "Control" else persona_name
+        msgs_r = append_user_turn(
+            clean_history(st.session_state.history, neutral_user), neutral_msg
         )
-        st.session_state.history.append(
-            {"role": "assistant", "persona": persona_name, "content": txt}
-        )
+        txt_r, _, _, _ = chat(msgs_r, "Arnold")
+    except Exception as e:
+        st.error(f"chat(neutral) failed: {e}")
+        txt_r = "Sorry, I couldn't generate a response."
 
-# ──────────────────────────────────────────────────────────────
-# Chat history display
-# ──────────────────────────────────────────────────────────────
-for turn in st.session_state.history:
-    if turn.get("role") == "user":
-        st.chat_message("user").write(turn["content"])
-    elif turn.get("role") == "assistant":
-        st.chat_message("assistant").write(turn["content"])
-    elif turn.get("role") == "assistant_all":
-        content_items = list(turn["content"].items())
-        if len(content_items) >= 2:
-            cols = st.columns([1, 0.03, 1])
-            persona_label, persona_response = content_items[0]
-            control_label, control_response = content_items[1]
-            with cols[0]:
-                st.markdown(f"**{persona_label}**")
-                st.markdown(
-                    f'<div class="answer">{persona_response}</div>',
-                    unsafe_allow_html=True,
-                )
-            with cols[1]:
-                st.markdown(
-                    '<div class="vertical-divider"></div>', unsafe_allow_html=True
-                )
-            with cols[2]:
-                st.markdown(f"**{control_label}**")
-                st.markdown(
-                    f'<div class="answer">{control_response}</div>',
-                    unsafe_allow_html=True,
-                )
-        else:
-            for label, response in content_items:
-                st.markdown(f"**{label}**")
-                st.markdown(
-                    f'<div class="answer">{response}</div>', unsafe_allow_html=True
-                )
+    # Store both answers together for consistent later rendering
+    st.session_state.history.append(
+        {
+            "role": "assistant_all",
+            "axis": "role",
+            "content": {persona_name: txt_l, "Control": txt_r},
+        }
+    )
+
+    # Re-render to show the new turn
+    st.rerun()
