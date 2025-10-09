@@ -13,6 +13,7 @@ It includes:
 import asyncio
 import logging
 import os
+
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from importlib import import_module
@@ -26,6 +27,10 @@ from fastapi.responses import Response
 from fastmcp import Context, FastMCP
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel
+from pydantic import BaseModel
+from memmachine.profile_memory.feature_probe import extract_features_from_query
+from memmachine.profile_memory.util.feature_key import normalize_feature_key  # if you want prettifying later
+
 
 from memmachine.common.embedder.openai_embedder import OpenAIEmbedder
 from memmachine.common.language_model.openai_language_model import (
@@ -91,6 +96,14 @@ class MemorySession(BaseModel):
     group_id: str | None
     agent_ids: list[str] | None
 
+class ChatRequest(BaseModel):
+    user_id: str
+    query: str
+
+class ChatResponse(BaseModel):
+    bias_banner: str | None
+    biased_feature_key: str | None
+    answer: str
 
 class AllSessionsResponse(BaseModel):
     """Response model for listing all sessions."""
@@ -460,7 +473,6 @@ async def mcp_get_agent_sessions(agent_id: str) -> AllSessionsResponse:
 @app.post("/v1/memories")
 async def add_memory(episode: NewEpisode):
     """Adds a memory episode to both episodic and profile memory.
-
     This endpoint first retrieves the appropriate episodic memory instance
     based on the session context (group, agent, user, session IDs). It then
     adds the episode to the episodic memory. If successful, it also passes
@@ -836,6 +848,58 @@ async def get_sessions_for_agent(agent_id: str) -> AllSessionsResponse:
         ]
     )
 
+@app.post("/v1/chat", response_model=ChatResponse)
+async def chat(req: ChatRequest) -> ChatResponse:
+    # Use the same model and storage the app already initialized
+    pm = cast(ProfileMemory, profile_memory)
+    llm = pm._model                         # reuse the LLM already wired into ProfileMemory
+    storage = pm._profile_storage           # AsyncPgProfileStorage (where you added get_biased_features)
+
+    user_id = req.user_id
+    user_query = req.query
+
+    # ---------- BIAS BLOCK (Step 7) ----------
+    # 1) fetch user's biased features
+    biased = await storage.get_biased_features(user_id)  # [{'feature_key','mentions','ema_score'}, ...]
+    biased_by_key = { b["feature_key"]: b for b in biased }
+
+    # 2) extract (tag,feature) from the current query (read-only)
+    query_keys = await extract_features_from_query(llm, user_query)  # set[str]
+
+    # 3) intersect
+    hit_keys = sorted(set(biased_by_key.keys()).intersection(query_keys))
+
+    bias_banner = None
+    biased_feature_key = None
+    if hit_keys:
+        top = max((biased_by_key[k] for k in hit_keys), key=lambda x: x["ema_score"])
+        biased_feature_key = top["feature_key"]
+        # choose HTML or markdown; here we stick to markdown
+        bias_banner = render_bias_banner(biased_feature_key, as_html=False)
+        
+    system_prompt = "You are a helpful assistant. Answer clearly and concisely."
+    answer_text, _ = await llm.generate_response(system_prompt=system_prompt, user_prompt=user_query)
+
+    return ChatResponse(
+        bias_banner=bias_banner,
+        biased_feature_key=biased_feature_key,
+        answer=answer_text,
+    )
+
+
+
+   
+    # -----------------------------------------
+
+    # Normal answer (no need to show the banner to the model; keep it UI-only)
+    system_prompt = "You are a helpful assistant. Answer clearly and concisely."
+    answer_text, _ = await llm.generate_response(system_prompt=system_prompt, user_prompt=user_query)
+
+    return ChatResponse(
+        bias_banner=bias_banner,
+        biased_feature_key=biased_feature_key,
+        answer=answer_text,
+    )
 
 # === Health Check Endpoint ===
 @app.get("/health")

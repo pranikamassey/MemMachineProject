@@ -45,3 +45,12 @@ CREATE TABLE IF NOT EXISTS metadata.migration_tracker (
     version VARCHAR(255) PRIMARY KEY,
     applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS profile_bias_stats (
+  user_id        TEXT        NOT NULL,
+  feature_key    TEXT        NOT NULL,  -- normalized "{tag}:{feature}"
+  first_seen_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  mentions       INTEGER     NOT NULL DEFAULT 0,
+  ema_score      DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+  PRIMARY KEY (user_id, feature_key)
+);

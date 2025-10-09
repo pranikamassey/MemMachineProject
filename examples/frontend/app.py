@@ -5,6 +5,17 @@ from gateway_client import delete_profile, ingest_and_rewrite
 from llm import chat, set_model
 from model_config import MODEL_CHOICES, MODEL_TO_PROVIDER
 
+# --- Bias banner helper ---
+def render_bias_banner(feature_key: str, as_html: bool = False) -> str:
+    if as_html:
+        return (
+            f'<mark style="background:#fff3cd; padding:2px 6px; border-radius:6px">'
+            f'⚠️ You often favor <b>{feature_key}</b>. I’ll answer normally below.'
+            f'</mark>'
+        )
+    # default markdown
+    return f"**⚠️ Heads-up:** You often favor **{feature_key}**. Answer below."
+# --- end helper ---
 
 def rewrite_message(
     msg: str, persona_name: str, show_rationale: bool, skip_rewrite: bool

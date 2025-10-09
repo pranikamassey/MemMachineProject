@@ -24,6 +24,7 @@ from memmachine.common.language_model.language_model import LanguageModel
 from .storage.asyncpg_profile import AsyncPgProfileStorage
 from .storage.storage_base import ProfileStorageBase
 from .util.lru_cache import LRUCache
+from .util.feature_key import normalize_feature_key
 
 logger = logging.getLogger(__name__)
 
@@ -333,6 +334,20 @@ class ProfileMemory:
         await self._profile_storage.delete_profile_feature(
             user_id, feature, tag, value, isolations
         )
+    # src/memmachine/profile_memory/profile_memory.py
+
+
+    async def _apply_extractions(self, user_id: str, extractions: list[dict]):
+        # existing loop that upserts prof rows...
+        for e in extractions:
+            tag = e["tag"]
+            feature = e["feature"]
+            value = e["value"]
+            # 1) upsert into prof/citations/history as you already do
+            await self._storage.upsert_profile_fact(user_id, tag, feature, value, citations=e.get("citations"))
+            # 2) update bias stats
+            fk = normalize_feature_key(tag, feature)
+            await self._storage.record_feature_mention(user_id, fk)
 
     def range_filter(
         self, arr: list[tuple[float, Any]], max_range: float, max_std: float

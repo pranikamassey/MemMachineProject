@@ -395,3 +395,10 @@ The final output schema is:
     "keep_memories": list of ids of old memories to keep
 }
 """
+# src/memmachine/server/prompt/profile_prompt.py (add a read-only variant)
+READONLY_EXTRACT_PROMPT = """
+You will receive a user query. Extract likely (tag, feature) pairs mentioned or implied.
+- Only list atomic, concise (tag, feature) pairs that are directly relevant to the query intent.
+- Do NOT infer values, and do NOT write anything to storage.
+Return JSON: [{"tag":"...", "feature":"..."}]
+"""

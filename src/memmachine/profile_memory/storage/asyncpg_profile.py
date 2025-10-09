@@ -3,6 +3,8 @@ import logging
 from collections.abc import Mapping
 from typing import Any, Iterator
 
+import math
+from datetime import datetime, timezone
 import asyncpg
 import numpy as np
 from pgvector.asyncpg import register_vector
@@ -11,6 +13,9 @@ from memmachine.profile_memory.storage.storage_base import ProfileStorageBase
 
 logger = logging.getLogger(__name__)
 
+HALF_LIFE_DAYS = 30.0   # make configurable
+N_MIN = 3               # make configurable
+BIAS_THRESHOLD = 2.0    # make configurable
 
 class RecordMapping(Mapping):
     def __init__(self, inner: asyncpg.Record):
@@ -152,6 +157,56 @@ class AsyncPgProfileStorage(ProfileStorageBase):
                 json.dumps(isolations),
             )
             return [i[0] for i in result]
+
+    def _ema_decay_factor(dt_seconds: float, half_life_days: float) -> float:
+    # decay = 0.5 ** (dt / half_life)
+    half_life_secs = half_life_days * 24 * 3600
+    return math.pow(0.5, dt_seconds / half_life_secs) if half_life_secs > 0 else 1.0
+
+    async def record_feature_mention(self, user_id: str, feature_key: str) -> None:
+        async with self._pool.acquire() as conn:
+            rec = await conn.fetchrow("""
+                SELECT mentions, ema_score, last_seen_at
+                FROM profile_bias_stats
+                WHERE user_id = $1 AND feature_key = $2
+            """, user_id, feature_key)
+
+            now = datetime.now(timezone.utc)
+
+            if rec is None:
+                await conn.execute("""
+                    INSERT INTO profile_bias_stats(user_id, feature_key, mentions, ema_score, first_seen_at, last_seen_at)
+                    VALUES ($1, $2, 1, 1.0, $3, $3)
+                """, user_id, feature_key, now)
+                return
+
+            mentions = rec["mentions"] + 1
+            old_ema = float(rec["ema_score"])
+            last_seen = rec["last_seen_at"] or now
+            decay = _ema_decay_factor((now - last_seen).total_seconds(), HALF_LIFE_DAYS)
+            ema = old_ema * decay + 1.0  # new event adds 1
+
+            await conn.execute("""
+                UPDATE profile_bias_stats
+                SET mentions = $3, ema_score = $4, last_seen_at = $5
+                WHERE user_id = $1 AND feature_key = $2
+            """, user_id, feature_key, mentions, ema, now)
+
+    async def get_biased_features(self, user_id: str) -> list[dict]:
+        rows = await self._pool.fetch("""
+            SELECT feature_key, mentions, ema_score
+            FROM profile_bias_stats
+            WHERE user_id = $1
+        """, user_id)
+        out = []
+        for r in rows:
+            if r["mentions"] >= N_MIN and r["ema_score"] >= BIAS_THRESHOLD:
+                out.append({
+                    "feature_key": r["feature_key"],
+                    "mentions": r["mentions"],
+                    "ema_score": float(r["ema_score"]),
+                })
+        return out
 
     async def delete_profile(
         self,
