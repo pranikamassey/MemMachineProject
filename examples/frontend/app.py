@@ -119,14 +119,16 @@ def append_user_turn(msgs: list[dict], new_user_msg: str) -> list[dict]:
 # ──────────────────────────────────────────────────────────────
 # Page setup & CSS
 # ──────────────────────────────────────────────────────────────
-st.set_page_config(page_title="UNBIAS", layout="wide")
+st.set_page_config(page_title="OMNIMIND", layout="wide")
 
 # Load images as base64
 user_img_path = os.path.join(os.path.dirname(__file__), "assets", "img", "jing.jpg")
 agent_img_path = os.path.join(os.path.dirname(__file__), "assets", "img", "mascot.jpg")
+mascot_img_path = os.path.join(os.path.dirname(__file__), "assets", "img", "mascot.jpg")
 
 user_img_base64 = get_image_base64(user_img_path)
 agent_img_base64 = get_image_base64(agent_img_path)
+mascot_img_base64 = get_image_base64(mascot_img_path)
 
 # Build CSS with embedded images
 user_bg = (
@@ -195,6 +197,18 @@ footer, [data-testid="stFooter"] {{
   background-clip: text;
   font-weight: 700;
   text-shadow: 0 0 30px rgba(102, 126, 234, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}}
+
+.title-logo {{
+  width: 100px;
+  height: 100px;
+  border-radius: 50px;
+  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+  border: 2px solid rgba(102, 126, 234, 0.4);
 }}
 
 /* Panel styling - Dark cards */
@@ -781,7 +795,7 @@ def render_panel(title: str, persona_key: str):
     Renders one side (BIAS or NEUTRAL). Icons (Agent/User) appear
     only once there are messages.
     """
-    st.markdown('<div class="panel">', unsafe_allow_html=True)
+    # st.markdown('<div class="panel">', unsafe_allow_html=True)
 
     # Add video above the title
     video_path = None
@@ -832,22 +846,28 @@ def render_panel(title: str, persona_key: str):
 # ──────────────────────────────────────────────────────────────
 # Title + Control buttons + two columns (always render the frame)
 # ──────────────────────────────────────────────────────────────
-st.markdown('<div class="h1-title">UNBIAS</div>', unsafe_allow_html=True)
+st.markdown(
+    f'<div class="h1-title">'
+    f'<img src="data:image/jpeg;base64,{mascot_img_base64}" class="title-logo" alt="OMNIMIND Logo">'
+    f"OMNIMIND"
+    f"</div>",
+    unsafe_allow_html=True,
+)
 
 # Add control buttons in a horizontal layout
 col1, col2, col3, col4, col5 = st.columns([1, 1, 1, 1, 2])
-with col1:
-    if st.button("Clear Chat", use_container_width=True):
-        st.session_state.history = []
-        st.rerun()
-with col2:
-    if st.button("Delete Profile", use_container_width=True):
-        ok = delete_profile(persona_name)
-        st.session_state.history = []
-        if ok:
-            st.success(f"Profile for '{persona_name}' deleted.")
-        else:
-            st.error(f"Failed to delete profile for '{persona_name}'.")
+# with col1:
+#     if st.button("Clear Chat", use_container_width=True):
+#         st.session_state.history = []
+#         st.rerun()
+# with col2:
+#     if st.button("Delete Profile", use_container_width=True):
+#         ok = delete_profile(persona_name)
+#         st.session_state.history = []
+#         if ok:
+#             st.success(f"Profile for '{persona_name}' deleted.")
+#         else:
+#             st.error(f"Failed to delete profile for '{persona_name}'.")
 
 st.markdown("---")
 
