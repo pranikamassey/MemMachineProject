@@ -233,7 +233,7 @@ Provide balanced alternatives and avoid reinforcing these biases.
 
         instructions = f"""- IMPORTANT: Start your response with the following bias acknowledgment (use this EXACT format):
   
-  "⚠️ **Bias Detected:** Based on your profile, I've detected preferences for: {bias_summary}. I'll provide a balanced response that avoids reinforcing these biases.
+  "⚠️ Bias Detected: Based on your profile, I've detected preferences for: {bias_summary}. I'll provide a balanced response that avoids reinforcing these biases.
   
   ---
   "
